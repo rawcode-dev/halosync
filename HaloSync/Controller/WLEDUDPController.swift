@@ -49,8 +49,10 @@ public final class WLEDUDPController: LEDControllerProtocol, @unchecked Sendable
     }
 
     public func connect(to address: String, port: UInt16) async throws {
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+            throw LEDControllerError.protocolError("Invalid UDP port: \(port)")
+        }
         let host = NWEndpoint.Host(address)
-        let nwPort = NWEndpoint.Port(rawValue: port)!
 
         let conn = NWConnection(host: host, port: nwPort, using: .udp)
         lock.withLock { connection = conn }

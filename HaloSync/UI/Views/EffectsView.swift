@@ -15,7 +15,24 @@ struct EffectsView: View {
     @State private var wledSearchQuery = ""
     @State private var selectedPaletteID: Int = 0
     @State private var selectedDynamicEffectID: Int? = nil
+    @State private var effectUpdateTask: Task<Void, Never>? = nil
     private let timer = Timer.publish(every: 1.0/60.0, on: .main, in: .common).autoconnect()
+
+    private func scheduleEffectUpdate() {
+        effectUpdateTask?.cancel()
+        effectUpdateTask = Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            if let fxID = selectedDynamicEffectID {
+                await env.applyWLEDEffect(
+                    fxID: fxID,
+                    paletteID: env.wledPalettes.isEmpty ? nil : selectedPaletteID
+                )
+            } else {
+                await env.applyHardwareEffect()
+            }
+        }
+    }
     
     private var solidColorBinding: Binding<Color> {
         Binding(
@@ -81,6 +98,7 @@ struct EffectsView: View {
                             isSelected: settings.value.activeMode == .effects && settings.value.activeEffectID == effect.id
                         ) {
                             withAnimation(Anim.snap) {
+                                selectedDynamicEffectID = nil
                                 settings.value.activeMode = .effects
                                 settings.value.activeEffectID = effect.id
                             }
@@ -236,7 +254,7 @@ struct EffectsView: View {
                         get: { settings.value.brightness },
                         set: { v in
                             settings.value.brightness = v
-                            Task { await env.applyHardwareEffect() }
+                            scheduleEffectUpdate()
                         }
                     ),
                     accentColors: [.haloPrimary, .haloAccent],
@@ -252,7 +270,7 @@ struct EffectsView: View {
                         get: { settings.value.effectSpeed },
                         set: { v in
                             settings.value.effectSpeed = v
-                            Task { await env.applyHardwareEffect() }
+                            scheduleEffectUpdate()
                         }
                     ),
                     accentColors: [.haloAccent, .haloPrimary],
@@ -268,7 +286,7 @@ struct EffectsView: View {
                         get: { settings.value.effectIntensity },
                         set: { v in
                             settings.value.effectIntensity = v
-                            Task { await env.applyHardwareEffect() }
+                            scheduleEffectUpdate()
                         }
                     ),
                     accentColors: [.haloPrimary, .haloSuccess],

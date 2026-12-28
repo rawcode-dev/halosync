@@ -2,10 +2,14 @@
 // Basic and Advanced settings. Advanced section is collapsed by default.
 
 import SwiftUI
+import ServiceManagement
 
 struct SettingsView: View {
     @EnvironmentObject private var settings: HaloSyncSettingsStore
+    @EnvironmentObject private var monitor: ControllerMonitor
     @State private var showAdvanced = false
+    @State private var manualIP = ""
+    @State private var isConnectingManual = false
 
     var body: some View {
         ScrollView {
@@ -20,9 +24,47 @@ struct SettingsView: View {
 
                 // Basic Settings
                 settingsSection(title: "General") {
-                    Toggle("Launch at Login", isOn: $settings.value.launchAtLogin)
+                    Toggle("Launch at Login", isOn: Binding(
+                        get: { settings.value.launchAtLogin },
+                        set: { enable in
+                            settings.value.launchAtLogin = enable
+                            do {
+                                if enable {
+                                    try SMAppService.mainApp.register()
+                                } else {
+                                    try SMAppService.mainApp.unregister()
+                                }
+                            } catch {
+                                HaloLogger.app.warning("Failed to update Launch at Login: \(error.localizedDescription)")
+                            }
+                        }
+                    ))
                     Toggle("Start Minimized", isOn: $settings.value.startMinimized)
                     Toggle("Auto Reconnect", isOn: $settings.value.autoReconnect)
+                }
+
+                // Manual Controller Connection
+                settingsSection(title: "Controller Connection") {
+                    HStack(spacing: Spacing.sm) {
+                        TextField("192.168.1.18", text: $manualIP)
+                            .textFieldStyle(.roundedBorder)
+                        Button(isConnectingManual ? "Connecting..." : "Connect") {
+                            let target = manualIP.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !target.isEmpty else { return }
+                            isConnectingManual = true
+                            Task {
+                                await monitor.connect(toAddress: target)
+                                isConnectingManual = false
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isConnectingManual || manualIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .onAppear {
+                        if manualIP.isEmpty, let stored = settings.value.lastKnownControllerAddress {
+                            manualIP = stored
+                        }
+                    }
                 }
 
                 // Advanced Settings (collapsed)

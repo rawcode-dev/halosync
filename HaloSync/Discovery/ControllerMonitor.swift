@@ -23,6 +23,12 @@ public final class ControllerMonitor: ObservableObject {
     @Published public private(set) var discoveredDevice: DeviceInfo?
     @Published public private(set) var isSearching: Bool = false
 
+    /// Controls whether heartbeat failures and lost events automatically re-run discovery.
+    public var autoReconnect: Bool = true
+
+    /// Invoked whenever a controller is discovered so callers can persist its address.
+    public var onDeviceDiscovered: ((DeviceInfo) -> Void)?
+
     // MARK: - Dependencies
 
     private let mdnsDiscovery: MDNSDiscovery
@@ -121,14 +127,21 @@ public final class ControllerMonitor: ObservableObject {
     private func handle(event: DiscoveryEvent) async {
         switch event {
         case .found(let info):
-            discoveredDevice = info.with(connectionStatus: .connected)
+            let connected = info.with(connectionStatus: .connected)
+            discoveredDevice = connected
+            onDeviceDiscovered?(connected)
             HaloLogger.discovery.info("Device found: \(info.name) @ \(info.address)")
         case .updated(let info):
             discoveredDevice = info
         case .lost:
+            let lastAddress = discoveredDevice?.address
             discoveredDevice = discoveredDevice?.with(connectionStatus: .disconnected)
-            HaloLogger.discovery.info("Device lost — will attempt reconnect.")
-            await runDiscoveryChain(storedAddress: discoveredDevice?.address)
+            if autoReconnect {
+                HaloLogger.discovery.info("Device lost — will attempt reconnect.")
+                await runDiscoveryChain(storedAddress: lastAddress)
+            } else {
+                HaloLogger.discovery.info("Device lost — auto-reconnect is disabled.")
+            }
         }
     }
 
@@ -162,9 +175,13 @@ public final class ControllerMonitor: ObservableObject {
                 }
             }
         } catch {
-            HaloLogger.discovery.warning("Heartbeat failed: \(error). Reconnecting...")
             discoveredDevice = device.with(connectionStatus: .disconnected)
-            startDiscovery(storedAddress: device.address)
+            if autoReconnect {
+                HaloLogger.discovery.warning("Heartbeat failed: \(error). Reconnecting...")
+                startDiscovery(storedAddress: device.address)
+            } else {
+                HaloLogger.discovery.warning("Heartbeat failed: \(error). Auto-reconnect disabled.")
+            }
         }
     }
 }
