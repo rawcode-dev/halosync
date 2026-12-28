@@ -89,15 +89,15 @@ struct LayoutPreviewView: View {
                 }
                 
                 // Draw physical sequence
-                drawSegment(layout.bottomLeft,        LayoutTestGenerator.colors["bottomLeft"]!,        BC, BL)
-                drawSegment(layout.bottomLeftCorner,  LayoutTestGenerator.colors["bottomLeftCorner"]!,  BL, BL)
-                drawSegment(layout.left,              LayoutTestGenerator.colors["left"]!,              BL, TL)
-                drawSegment(layout.topLeftCorner,     LayoutTestGenerator.colors["topLeftCorner"]!,     TL, TL)
-                drawSegment(layout.top,               LayoutTestGenerator.colors["top"]!,               TL, TR)
-                drawSegment(layout.topRightCorner,    LayoutTestGenerator.colors["topRightCorner"]!,    TR, TR)
-                drawSegment(layout.right,             LayoutTestGenerator.colors["right"]!,             TR, BR)
-                drawSegment(layout.bottomRightCorner, LayoutTestGenerator.colors["bottomRightCorner"]!, BR, BR)
-                drawSegment(layout.bottomRight,       LayoutTestGenerator.colors["bottomRight"]!,       BR, BC)
+                drawSegment(layout.bottomLeft,        LayoutTestGenerator.colors["bottomLeft"] ?? .white,        BC, BL)
+                drawSegment(layout.bottomLeftCorner,  LayoutTestGenerator.colors["bottomLeftCorner"] ?? .white,  BL, BL)
+                drawSegment(layout.left,              LayoutTestGenerator.colors["left"] ?? .white,              BL, TL)
+                drawSegment(layout.topLeftCorner,     LayoutTestGenerator.colors["topLeftCorner"] ?? .white,     TL, TL)
+                drawSegment(layout.top,               LayoutTestGenerator.colors["top"] ?? .white,               TL, TR)
+                drawSegment(layout.topRightCorner,    LayoutTestGenerator.colors["topRightCorner"] ?? .white,    TR, TR)
+                drawSegment(layout.right,             LayoutTestGenerator.colors["right"] ?? .white,             TR, BR)
+                drawSegment(layout.bottomRightCorner, LayoutTestGenerator.colors["bottomRightCorner"] ?? .white, BR, BR)
+                drawSegment(layout.bottomRight,       LayoutTestGenerator.colors["bottomRight"] ?? .white,       BR, BC)
             }
             .frame(width: displayW, height: displayH)
             .offset(x: offsetX, y: offsetY)
