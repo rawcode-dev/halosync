@@ -169,6 +169,14 @@ struct CalibrationView: View {
 
     // MARK: - Logic
 
+    private func resolvedPort() -> UInt16 {
+        let s = settings.value
+        if s.udpPort == 0 || (s.udpPort == ControllerProtocol.ddp.defaultPort && s.activeProtocol != .ddp) {
+            return s.activeProtocol.defaultPort
+        }
+        return s.udpPort
+    }
+
     private func runTest(_ test: CalibrationTest) {
         testTask?.cancel()
         testTask = Task {
@@ -180,27 +188,42 @@ struct CalibrationView: View {
                 return
             }
             
-            let controller = WLEDUDPController(deviceInfo: device)
+            let controller = WLEDUDPController(deviceInfo: device, protocol: settings.value.activeProtocol)
+            let startTime = ContinuousClock.now
+            let rainbow = RainbowEffect()
             do {
-                let port: UInt16 = device.activeProtocol == .udpRaw ? 21324 : 4048
-                try await controller.connect(to: device.address, port: port)
+                try await controller.connect(to: device.address, port: resolvedPort())
                 
                 while !Task.isCancelled {
                     // Subtractive Wall Color Math
                     let pSettings = ProcessingSettings.from(mode: .custom, brightness: 1.0, ambientStrength: 1.0, wallColor: settings.value.wallColor)
                     let comp = pSettings.wallCompensation
-                    let compensatedColor = LEDColor(
-                        red: test.ledColor.red * comp.x,
-                        green: test.ledColor.green * comp.y,
-                        blue: test.ledColor.blue * comp.z
-                    )
+                    let colors: [LEDColor]
+                    if test.id == "rainbow" {
+                        let elapsed = ContinuousClock.now - startTime
+                        let t = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+                        let base = rainbow.next(ledCount: device.ledCount, time: t, brightness: 1.0).colors
+                        colors = base.map { c in
+                            LEDColor(red: c.red * comp.x, green: c.green * comp.y, blue: c.blue * comp.z)
+                        }
+                    } else {
+                        let compensatedColor = LEDColor(
+                            red: test.ledColor.red * comp.x,
+                            green: test.ledColor.green * comp.y,
+                            blue: test.ledColor.blue * comp.z
+                        )
+                        colors = Array(repeating: compensatedColor, count: device.ledCount)
+                    }
                     
-                    let colors = Array(repeating: compensatedColor, count: device.ledCount)
                     let frame = LEDFrame(colors: colors, timestamp: .now, source: .calibration)
                     try await controller.send(frame: frame, colorOrder: settings.value.colorOrder)
                     
-                    // WLED timeout is usually 2.5s, sending every 1 second keeps it alive.
-                    try await Task.sleep(for: .seconds(1))
+                    if test.id == "rainbow" {
+                        try await Task.sleep(for: .milliseconds(50))
+                    } else {
+                        // WLED timeout is usually 2.5s, sending every 1 second keeps it alive.
+                        try await Task.sleep(for: .seconds(1))
+                    }
                 }
                 
                 await controller.disconnect()
@@ -218,51 +241,62 @@ struct CalibrationView: View {
 
     private func runWalk() async {
         testTask?.cancel()
-        isRunning = true
-        HaloLogger.calibration.info("Running LED walk")
-        
-        guard let device = monitor.discoveredDevice else {
-            isRunning = false
-            return
-        }
-        
-        let controller = WLEDUDPController(deviceInfo: device)
-        do {
-            let port: UInt16 = device.activeProtocol == .udpRaw ? 21324 : 4048
-            try await controller.connect(to: device.address, port: port)
+        selectedTest = nil
+        let task = Task {
+            isRunning = true
+            HaloLogger.calibration.info("Running LED walk")
             
-            for i in 0..<device.ledCount {
-                var colors = Array(repeating: LEDColor.black, count: device.ledCount)
-                colors[i] = .white
-                let frame = LEDFrame(colors: colors, timestamp: .now, source: .calibration)
-                try await controller.send(frame: frame, colorOrder: settings.value.colorOrder)
-                try await Task.sleep(for: .milliseconds(50)) // Wait slightly for visually pleasing walk
+            guard let device = monitor.discoveredDevice else {
+                isRunning = false
+                return
             }
             
-            // Turn off at end
-            let offColors = Array(repeating: LEDColor.black, count: device.ledCount)
-            try await controller.send(frame: LEDFrame(colors: offColors, timestamp: .now, source: .calibration), colorOrder: settings.value.colorOrder)
-            try await Task.sleep(for: .milliseconds(50))
+            let controller = WLEDUDPController(deviceInfo: device, protocol: settings.value.activeProtocol)
+            do {
+                try await controller.connect(to: device.address, port: resolvedPort())
+                
+                for i in 0..<device.ledCount {
+                    guard !Task.isCancelled else { break }
+                    var colors = Array(repeating: LEDColor.black, count: device.ledCount)
+                    colors[i] = .white
+                    let frame = LEDFrame(colors: colors, timestamp: .now, source: .calibration)
+                    try await controller.send(frame: frame, colorOrder: settings.value.colorOrder)
+                    try await Task.sleep(for: .milliseconds(50)) // Wait slightly for visually pleasing walk
+                }
+                
+                if !Task.isCancelled {
+                    // Turn off at end
+                    let offColors = Array(repeating: LEDColor.black, count: device.ledCount)
+                    try await controller.send(frame: LEDFrame(colors: offColors, timestamp: .now, source: .calibration), colorOrder: settings.value.colorOrder)
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                
+                await controller.disconnect()
+            } catch {
+                if !Task.isCancelled {
+                    HaloLogger.calibration.error("Walk failed: \(error)")
+                }
+            }
             
-            await controller.disconnect()
-        } catch {
-            HaloLogger.calibration.error("Walk failed: \(error)")
+            if !Task.isCancelled {
+                isRunning = false
+            }
         }
-        
-        isRunning = false
+        testTask = task
+        await task.value
     }
 
     private func turnOff() async {
         testTask?.cancel()
         selectedTest = nil
+        isRunning = false
         HaloLogger.calibration.info("Turning off all LEDs")
         
         guard let device = monitor.discoveredDevice else { return }
         
-        let controller = WLEDUDPController(deviceInfo: device)
+        let controller = WLEDUDPController(deviceInfo: device, protocol: settings.value.activeProtocol)
         do {
-            let port: UInt16 = device.activeProtocol == .udpRaw ? 21324 : 4048
-            try await controller.connect(to: device.address, port: port)
+            try await controller.connect(to: device.address, port: resolvedPort())
             let colors = Array(repeating: LEDColor.black, count: device.ledCount)
             let frame = LEDFrame(colors: colors, timestamp: .now, source: .calibration)
             try await controller.send(frame: frame, colorOrder: settings.value.colorOrder)
