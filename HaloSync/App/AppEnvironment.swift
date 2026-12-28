@@ -231,6 +231,48 @@ public final class AppEnvironment: ObservableObject {
         }
     }
 
+    /// Safely syncs the configured LED count to WLED (/json/cfg full-object update + /json/state segment resize).
+    @discardableResult
+    public func syncLEDCountToWLED(_ ledCount: Int) async -> Bool {
+        guard ledCount > 0,
+              let device = controllerMonitor.discoveredDevice,
+              let getReq = WLEDJSONProtocol.cfgRequest(host: device.address)
+        else { return false }
+
+        do {
+            let (cfgData, cfgResp) = try await URLSession.shared.data(for: getReq)
+            guard let http = cfgResp as? HTTPURLResponse, http.statusCode == 200,
+                  let postReq = WLEDJSONProtocol.updateLEDCountRequest(
+                      host: device.address,
+                      currentConfigData: cfgData,
+                      ledCount: ledCount
+                  )
+            else { return false }
+
+            let (_, postResp) = try await URLSession.shared.data(for: postReq)
+            guard let postHTTP = postResp as? HTTPURLResponse, postHTTP.statusCode == 200 else {
+                return false
+            }
+
+            if let segReq = WLEDJSONProtocol.segmentRangeRequest(host: device.address, ledCount: ledCount) {
+                _ = try? await URLSession.shared.data(for: segReq)
+            }
+
+            // Refresh device snapshot so UI/diagnostics reflect the new LED count immediately.
+            await controllerMonitor.connect(toAddress: device.address)
+
+            if pipeline.isRunning {
+                await restartPipeline()
+            }
+
+            HaloLogger.app.info("Synced LED count (\(ledCount)) to WLED at \(device.address)")
+            return true
+        } catch {
+            HaloLogger.network.warning("Failed to sync LED count to WLED: \(error)")
+            return false
+        }
+    }
+
     /// Applies any dynamic WLED effect/palette directly on the controller (0% Mac CPU).
     public func applyWLEDEffect(fxID: Int, paletteID: Int? = nil) async {
         guard let device = controllerMonitor.discoveredDevice else { return }
