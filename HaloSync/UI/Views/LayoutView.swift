@@ -6,6 +6,7 @@ import SwiftUI
 struct LayoutView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var settings: HaloSyncSettingsStore
+    @EnvironmentObject private var monitor: ControllerMonitor
     
     var body: some View {
         ScrollView {
@@ -18,6 +19,27 @@ struct LayoutView: View {
                     Text("Configure your physical LED layout starting from Bottom Center and moving counter-clockwise. Use the test toggle to preview the colors on your physical strip.")
                         .font(Typography.body)
                         .foregroundStyle(.secondary)
+                }
+
+                // WLED LED Count Mismatch Warning
+                if let device = monitor.discoveredDevice,
+                   device.ledCount > 0,
+                   device.ledCount != settings.value.layout.totalLEDs {
+                    HStack(spacing: Spacing.sm) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.yellow)
+                        Text("Layout totals \(settings.value.layout.totalLEDs) LEDs, but WLED reports \(device.ledCount) LEDs. Adjust segment counts to match.")
+                            .font(Typography.caption)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                    }
+                    .padding(Spacing.md)
+                    .background(Color.haloCard)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.md))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Radius.md)
+                            .strokeBorder(Color.yellow.opacity(0.4), lineWidth: 1)
+                    )
                 }
                 
                 // Graphical Preview

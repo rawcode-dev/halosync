@@ -147,10 +147,19 @@ public final class ControllerMonitor: ObservableObject {
         guard let request = WLEDJSONProtocol.infoRequest(host: device.address) else { return }
 
         do {
-            let (_, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request)
             if let http = response as? HTTPURLResponse, http.statusCode == 200 {
-                // Alive — update lastSeenAt silently.
-                discoveredDevice = device.with(connectionStatus: .connected)
+                // Refresh live WLED telemetry (FPS, RSSI, maxpwr, LED count) while preserving identity.
+                if let parsed = WLEDJSONProtocol.parseInfoResponse(data, address: device.address) {
+                    discoveredDevice = device.with(
+                        connectionStatus: .connected,
+                        maxPowerMa: parsed.maxPowerMa,
+                        ledFPS: parsed.ledFPS,
+                        wifiRSSI: parsed.wifiRSSI
+                    )
+                } else {
+                    discoveredDevice = device.with(connectionStatus: .connected)
+                }
             }
         } catch {
             HaloLogger.discovery.warning("Heartbeat failed: \(error). Reconnecting...")

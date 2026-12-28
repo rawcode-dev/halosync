@@ -33,11 +33,20 @@ public struct DeviceInfo: Sendable, Identifiable, Equatable, Codable {
     /// Number of individually addressable LEDs.
     public let ledCount: Int
 
-    /// Firmware version string (e.g. "0.14.4").
+    /// Firmware version string (e.g. "0.14.4" or "16.1.0").
     public let firmwareVersion: String
 
     /// Active LED protocol on the controller.
     public let activeProtocol: ControllerProtocol
+
+    /// Configured PSU current limit in mA (from WLED "leds.maxpwr").
+    public let maxPowerMa: Int?
+
+    /// Live LED output FPS reported by WLED (from "leds.fps").
+    public let ledFPS: Int?
+
+    /// Wi-Fi signal strength in dBm (from WLED "wifi.rssi").
+    public let wifiRSSI: Int?
 
     // MARK: - Status
 
@@ -62,6 +71,9 @@ public struct DeviceInfo: Sendable, Identifiable, Equatable, Codable {
         ledCount: Int,
         firmwareVersion: String = "Unknown",
         activeProtocol: ControllerProtocol = .ddp,
+        maxPowerMa: Int? = nil,
+        ledFPS: Int? = nil,
+        wifiRSSI: Int? = nil,
         connectionStatus: ConnectionStatus = .disconnected,
         latency: Duration? = nil,
         lastSeenAt: Date = Date()
@@ -75,16 +87,22 @@ public struct DeviceInfo: Sendable, Identifiable, Equatable, Codable {
         self.ledCount         = ledCount
         self.firmwareVersion  = firmwareVersion
         self.activeProtocol   = activeProtocol
+        self.maxPowerMa       = maxPowerMa
+        self.ledFPS           = ledFPS
+        self.wifiRSSI         = wifiRSSI
         self.connectionStatus = connectionStatus
         self.latency          = latency
         self.lastSeenAt       = lastSeenAt
     }
 
-    /// Returns a copy with updated connection status and latency.
+    /// Returns a copy with updated connection status, latency, or telemetry.
     public func with(
         connectionStatus: ConnectionStatus? = nil,
         latency: Duration? = nil,
-        address: String? = nil
+        address: String? = nil,
+        maxPowerMa: Int? = nil,
+        ledFPS: Int? = nil,
+        wifiRSSI: Int? = nil
     ) -> DeviceInfo {
         DeviceInfo(
             id: id,
@@ -96,6 +114,9 @@ public struct DeviceInfo: Sendable, Identifiable, Equatable, Codable {
             ledCount: ledCount,
             firmwareVersion: firmwareVersion,
             activeProtocol: activeProtocol,
+            maxPowerMa: maxPowerMa ?? self.maxPowerMa,
+            ledFPS: ledFPS ?? self.ledFPS,
+            wifiRSSI: wifiRSSI ?? self.wifiRSSI,
             connectionStatus: connectionStatus ?? self.connectionStatus,
             latency: latency ?? self.latency,
             lastSeenAt: Date()

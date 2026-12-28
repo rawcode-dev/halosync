@@ -48,12 +48,13 @@ public struct WLEDJSONProtocol: LEDOutputProtocol, Sendable {
     }
 
     /// Builds a POST request to toggle the WLED device power state.
-    public static func powerRequest(host: String, isOn: Bool) -> URLRequest? {
+    /// `transition` is in tenths of a second (e.g. 7 = 700ms smooth fade).
+    public static func powerRequest(host: String, isOn: Bool, transition: Int = 7) -> URLRequest? {
         guard let url = URL(string: "http://\(host)/json/state") else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 3)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let payload = ["on": isOn]
+        let payload: [String: Any] = ["on": isOn, "tt": max(0, transition)]
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         return req
     }
@@ -66,7 +67,16 @@ public struct WLEDJSONProtocol: LEDOutputProtocol, Sendable {
     }
     
     /// Builds a POST request to set the WLED device to a specific hardware effect.
-    public static func hardwareEffectRequest(host: String, config: WLEDHardwareEffect, speed: Float, intensity: Float, brightness: Float, color: SIMD3<Float>? = nil) -> URLRequest? {
+    /// `transition` is in tenths of a second (e.g. 7 = 700ms smooth fade).
+    public static func hardwareEffectRequest(
+        host: String,
+        config: WLEDHardwareEffect,
+        speed: Float,
+        intensity: Float,
+        brightness: Float,
+        color: SIMD3<Float>? = nil,
+        transition: Int = 7
+    ) -> URLRequest? {
         guard let url = URL(string: "http://\(host)/json/state") else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 3)
         req.httpMethod = "POST"
@@ -92,6 +102,7 @@ public struct WLEDJSONProtocol: LEDOutputProtocol, Sendable {
         let payload: [String: Any] = [
             "on": true,
             "bri": Int((brightness * 255.0).rounded()),
+            "tt": max(0, transition),
             "seg": [segPayload]
         ]
         
@@ -99,7 +110,28 @@ public struct WLEDJSONProtocol: LEDOutputProtocol, Sendable {
         return req
     }
 
-    /// Parses a WLED /json/info response into a partial DeviceInfo.
+    /// Builds a GET request to fetch all effect names supported by WLED (/json/eff).
+    public static func effectsListRequest(host: String) -> URLRequest? {
+        guard let url = URL(string: "http://\(host)/json/eff") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 3)
+        req.httpMethod = "GET"
+        return req
+    }
+
+    /// Builds a GET request to fetch all palette names supported by WLED (/json/pal).
+    public static func palettesListRequest(host: String) -> URLRequest? {
+        guard let url = URL(string: "http://\(host)/json/pal") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 3)
+        req.httpMethod = "GET"
+        return req
+    }
+
+    /// Parses a JSON array of strings (used for /json/eff and /json/pal).
+    public static func parseStringListResponse(_ data: Data) -> [String] {
+        (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    }
+
+    /// Parses a WLED /json/info response into a partial DeviceInfo with telemetry.
     public static func parseInfoResponse(_ data: Data, address: String) -> DeviceInfo? {
         guard
             let json     = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -111,12 +143,20 @@ public struct WLEDJSONProtocol: LEDOutputProtocol, Sendable {
             return nil
         }
 
+        let maxPowerMa = ledInfo["maxpwr"] as? Int
+        let ledFPS     = ledInfo["fps"] as? Int
+        let wifiInfo   = json["wifi"] as? [String: Any]
+        let wifiRSSI   = wifiInfo?["rssi"] as? Int
+
         return DeviceInfo(
-            name:            name,
-            address:         address,
-            ledCount:        count,
-            firmwareVersion: ver,
-            activeProtocol:  .ddp,
+            name:             name,
+            address:          address,
+            ledCount:         count,
+            firmwareVersion:  ver,
+            activeProtocol:   .ddp,
+            maxPowerMa:       maxPowerMa,
+            ledFPS:           ledFPS,
+            wifiRSSI:         wifiRSSI,
             connectionStatus: .disconnected
         )
     }

@@ -5,6 +5,7 @@ import SwiftUI
 
 struct DiagnosticsView: View {
     @EnvironmentObject private var diagnostics: DiagnosticsService
+    @EnvironmentObject private var monitor: ControllerMonitor
     @State private var showExportSheet = false
     @State private var reportText = ""
 
@@ -32,6 +33,15 @@ struct DiagnosticsView: View {
                     infoRow("Firmware",  value: diagnostics.snapshot.firmwareVersion)
                     infoRow("LEDs",      value: "\(diagnostics.snapshot.ledCount)")
                     infoRow("Protocol",  value: diagnostics.snapshot.activeProtocol)
+                    if let fps = monitor.discoveredDevice?.ledFPS {
+                        infoRow("Controller FPS", value: "\(fps) fps")
+                    }
+                    if let maxPwr = monitor.discoveredDevice?.maxPowerMa {
+                        infoRow("Power Limit", value: "\(maxPwr) mA")
+                    }
+                    if let rssi = monitor.discoveredDevice?.wifiRSSI {
+                        infoRow("Wi-Fi Signal", value: "\(rssi) dBm")
+                    }
                 }
 
                 // System Section
