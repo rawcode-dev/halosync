@@ -165,6 +165,12 @@ struct LayoutView: View {
             }
             .padding(Spacing.xl)
         }
+        .onAppear {
+            env.pipeline.isLayoutTabVisible = true
+        }
+        .onDisappear {
+            env.pipeline.isLayoutTabVisible = false
+        }
     }
     
     @ViewBuilder

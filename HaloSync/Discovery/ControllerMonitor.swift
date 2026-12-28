@@ -26,7 +26,7 @@ public final class ControllerMonitor: ObservableObject {
     // MARK: - Dependencies
 
     private let mdnsDiscovery: MDNSDiscovery
-    private let sessionConfig: URLSessionConfiguration
+    private let session: URLSession
 
     // MARK: - Private State
 
@@ -37,8 +37,9 @@ public final class ControllerMonitor: ObservableObject {
 
     public init() {
         self.mdnsDiscovery = MDNSDiscovery()
-        self.sessionConfig = URLSessionConfiguration.ephemeral
-        self.sessionConfig.timeoutIntervalForRequest = 3
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 3
+        self.session = URLSession(configuration: config)
     }
 
     // MARK: - Public API
@@ -146,7 +147,6 @@ public final class ControllerMonitor: ObservableObject {
         guard let request = WLEDJSONProtocol.infoRequest(host: device.address) else { return }
 
         do {
-            let session = URLSession(configuration: sessionConfig)
             let (_, response) = try await session.data(for: request)
             if let http = response as? HTTPURLResponse, http.statusCode == 200 {
                 // Alive — update lastSeenAt silently.
