@@ -6,6 +6,8 @@ on:
     tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
+  schedule:
+    - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
       bump_type:
@@ -23,25 +25,27 @@ on:
         type: string
 
 jobs:
+  # Runs only on main / manual dispatch / weekly schedule to avoid competing for macOS arm64 runners on PRs.
   security-scan:
     name: CodeQL Security Scan
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     permissions:
       security-events: write
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-      
+
     - name: Initialize CodeQL
       uses: github/codeql-action/init@v3
       with:
         languages: swift
-        
+
     - name: Generate Xcode Project
       run: |
         arch -arm64 brew install xcodegen
         xcodegen generate
-        
+
     - name: Build project for CodeQL
       run: |
         xcodebuild clean build \
@@ -50,23 +54,29 @@ jobs:
           -destination 'platform=macOS' \
           CODE_SIGN_IDENTITY="" \
           CODE_SIGNING_REQUIRED=NO
-          
+
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v3
 
-  test:
-    name: Run Unit Tests
+  # Single native Apple Silicon (arm64) runner for test, Release build, DMG packaging, and publishing.
+  test-and-build:
+    name: Test, Build & Package DMG
+    if: github.event_name != 'schedule'
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-      
-    - name: Generate Xcode Project
+
+    - name: Install Tools
       run: |
-        arch -arm64 brew install xcodegen
-        xcodegen generate
-      
-    - name: Run Tests
+        arch -arm64 brew install xcodegen create-dmg
+
+    - name: Generate Xcode Project
+      run: xcodegen generate
+
+    - name: Run Unit Tests
       run: |
         xcodebuild test \
           -project HaloSync.xcodeproj \
@@ -75,23 +85,6 @@ jobs:
           CODE_SIGN_IDENTITY="" \
           CODE_SIGNING_REQUIRED=NO
 
-  build-dmg:
-    name: Build & Package DMG
-    runs-on: macos-15
-    needs: [test, security-scan]
-    permissions:
-      contents: write
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@v4
-      
-    - name: Install Tools
-      run: |
-        arch -arm64 brew install create-dmg xcodegen
-        
-    - name: Generate Xcode Project
-      run: xcodegen generate
-      
     - name: Build Release App
       run: |
         xcodebuild clean build \
@@ -101,7 +94,7 @@ jobs:
           -derivedDataPath build \
           CODE_SIGN_IDENTITY="" \
           CODE_SIGNING_REQUIRED=NO
-        
+
     - name: Create DMG Package
       run: |
         create-dmg \
@@ -114,15 +107,15 @@ jobs:
           --app-drop-link 450 185 \
           "HaloSync.dmg" \
           "build/Build/Products/Release/HaloSync.app"
-          
+
     - name: Upload DMG Artifact
       uses: actions/upload-artifact@v4
       with:
         name: HaloSync-macOS-Release
         path: HaloSync.dmg
-        
+
     - name: Bump version and push tag
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && github.event_name != 'schedule'
       id: tag_version
       uses: mathieudutour/github-tag-action@v6.2
       with:
@@ -130,9 +123,9 @@ jobs:
         default_bump: ${{ github.event.inputs.bump_type || 'patch' }}
         custom_tag: ${{ github.event.inputs.custom_tag }}
         custom_release_rules: "feat:patch,fix:patch,chore:patch,refactor:patch,docs:patch,style:patch,test:patch,perf:patch"
-        
+
     - name: Publish GitHub Release
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && github.event_name != 'schedule'
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ steps.tag_version.outputs.new_tag }}
