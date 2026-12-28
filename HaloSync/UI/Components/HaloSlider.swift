@@ -43,7 +43,8 @@ struct HaloSlider: View {
                         .frame(width: proxy.size.width, height: 6)
 
                     // Filled portion
-                    let percentage = CGFloat((value - range.lowerBound) / (range.upperBound - range.lowerBound))
+                    let rangeSpan = max(range.upperBound - range.lowerBound, .ulpOfOne)
+                    let percentage = CGFloat(max(0, min(1, (value - range.lowerBound) / rangeSpan)))
                     Capsule()
                         .fill(
                             LinearGradient(
@@ -64,6 +65,7 @@ struct HaloSlider: View {
                         .gesture(
                             DragGesture(minimumDistance: 0)
                                 .onChanged { drag in
+                                    guard proxy.size.width > 0 else { return }
                                     if !isDragging {
                                         withAnimation(Anim.snap) { isDragging = true }
                                     }

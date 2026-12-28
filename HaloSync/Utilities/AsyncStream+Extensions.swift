@@ -3,21 +3,6 @@
 
 import Foundation
 
-extension AsyncStream {
-    /// Creates a stream and a continuation in one call.
-    /// Convenience wrapper matching AsyncThrowingStream.makeStream pattern.
-    static func makeStream(
-        of type: Element.Type = Element.self,
-        bufferingPolicy: AsyncStream<Element>.Continuation.BufferingPolicy = .unbounded
-    ) -> (stream: AsyncStream<Element>, continuation: AsyncStream<Element>.Continuation) {
-        var continuation: AsyncStream<Element>.Continuation!
-        let stream = AsyncStream(bufferingPolicy: bufferingPolicy) { cont in
-            continuation = cont
-        }
-        return (stream, continuation)
-    }
-}
-
 // MARK: - Throttle
 
 extension AsyncSequence {
