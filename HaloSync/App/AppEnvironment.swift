@@ -194,6 +194,51 @@ public final class AppEnvironment: ObservableObject {
     // MARK: - Power Control
 
     @Published public private(set) var isDeviceOn: Bool = true
+    @Published public private(set) var wledEffects: [String] = []
+    @Published public private(set) var wledPalettes: [String] = []
+
+    /// Fetches all effect and palette names supported by the connected WLED controller (/json/eff & /json/pal).
+    public func fetchWLEDCatalog() async {
+        guard let device = controllerMonitor.discoveredDevice else { return }
+
+        if let effReq = WLEDJSONProtocol.effectsListRequest(host: device.address),
+           let (data, response) = try? await URLSession.shared.data(for: effReq),
+           let http = response as? HTTPURLResponse, http.statusCode == 200 {
+            let effects = WLEDJSONProtocol.parseStringListResponse(data)
+            if !effects.isEmpty {
+                self.wledEffects = effects
+            }
+        }
+
+        if let palReq = WLEDJSONProtocol.palettesListRequest(host: device.address),
+           let (data, response) = try? await URLSession.shared.data(for: palReq),
+           let http = response as? HTTPURLResponse, http.statusCode == 200 {
+            let palettes = WLEDJSONProtocol.parseStringListResponse(data)
+            if !palettes.isEmpty {
+                self.wledPalettes = palettes
+            }
+        }
+    }
+
+    /// Applies any dynamic WLED effect/palette directly on the controller (0% Mac CPU).
+    public func applyWLEDEffect(fxID: Int, paletteID: Int? = nil) async {
+        guard let device = controllerMonitor.discoveredDevice else { return }
+        let s = settings.value
+        let config = WLEDHardwareEffect(fxID: fxID, paletteID: paletteID)
+        guard let req = WLEDJSONProtocol.hardwareEffectRequest(
+            host: device.address,
+            config: config,
+            speed: s.effectSpeed,
+            intensity: s.effectIntensity,
+            brightness: s.brightness
+        ) else { return }
+        do {
+            let (_, _) = try await URLSession.shared.data(for: req)
+            HaloLogger.app.info("Applied WLED effect fx=\(fxID) pal=\(paletteID ?? -1)")
+        } catch {
+            HaloLogger.network.warning("Failed to apply WLED effect: \(error)")
+        }
+    }
 
     /// Physically turns the LED strip on or off via JSON API.
     public func toggleDevicePower(isOn: Bool) async {

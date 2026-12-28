@@ -34,6 +34,9 @@ public final class AmbientPipeline: ObservableObject {
     @Published public private(set) var gpuMs: Double = 0
     @Published public private(set) var previewImage: CGImage?
 
+    /// Set by LayoutView so full-frame preview images are only generated while visible.
+    public var isLayoutTabVisible: Bool = false
+
     // MARK: - Dependencies
 
     private let capture:     SCKCaptureEngine
@@ -135,7 +138,7 @@ public final class AmbientPipeline: ObservableObject {
             if let effectID = settings.activeEffectID {
                 effects.activate(effectID: effectID, ledCount: device.ledCount, brightness: settings.brightness)
             } else {
-                effects.activate(effectID: "Rainbow", ledCount: device.ledCount, brightness: settings.brightness)
+                effects.activate(effectID: "com.halosync.effect.rainbow", ledCount: device.ledCount, brightness: settings.brightness)
             }
             effects.start()
             HaloLogger.app.info("AmbientPipeline: running (Effects Mode) ✓")
@@ -166,6 +169,7 @@ public final class AmbientPipeline: ObservableObject {
 
         pipelineTask = Task.detached(priority: .userInteractive) { [weak self] in
             guard let self, let stream = frameStream else { return }
+            var frameIndex: Int = 0
 
             for await frame in stream {
                 guard !Task.isCancelled else { break }
@@ -173,8 +177,13 @@ public final class AmbientPipeline: ObservableObject {
                 let f = self.fluid
                 let d = self.diagnostics
                 
-                let (liveBrightness, liveSettings, liveLayoutBufferBox) = await MainActor.run {
-                    (self._currentBrightness, self._currentProcessingSettings, self._currentLayoutBuffer)
+                let (liveBrightness, liveSettings, liveLayoutBufferBox, shouldPreview) = await MainActor.run {
+                    (
+                        self._currentBrightness,
+                        self._currentProcessingSettings,
+                        self._currentLayoutBuffer,
+                        self._showLivePreview && self.isLayoutTabVisible
+                    )
                 }
 
                 // --- HARDWARE TEST BYPASS ---
@@ -200,16 +209,19 @@ public final class AmbientPipeline: ObservableObject {
                 // -----------------------------
 
                 await self.processFrame(
-                    frame:              frame,
-                    ledCount:           ledCount,
-                    layoutBuffer:       liveLayoutBufferBox?.buffer,
-                    processingSettings: liveSettings,
-                    brightness:         liveBrightness,
-                    controller:         udpController,
-                    metal:              m,
-                    fluid:              f,
-                    diagnostics:        d
+                    frame:               frame,
+                    frameIndex:          frameIndex,
+                    shouldGeneratePreview: shouldPreview,
+                    ledCount:            ledCount,
+                    layoutBuffer:        liveLayoutBufferBox?.buffer,
+                    processingSettings:  liveSettings,
+                    brightness:          liveBrightness,
+                    controller:          udpController,
+                    metal:               m,
+                    fluid:               f,
+                    diagnostics:         d
                 )
+                frameIndex &+= 1
             }
         }
 
@@ -238,6 +250,8 @@ public final class AmbientPipeline: ObservableObject {
         currentFPS   = 0
         latencyMs    = 0
         gpuMs        = 0
+        previewImage = nil
+        lastSentFrame = nil
         _currentLedCount = 0
         _currentLayoutBuffer = nil
 
@@ -248,6 +262,7 @@ public final class AmbientPipeline: ObservableObject {
     public func updateSettings(_ settings: HaloSyncSettings) {
         HaloLogger.app.info("AmbientPipeline: Applying new settings. Brightness: \(settings.brightness), Ambient: \(settings.ambientStrength), Smoothness: \(settings.smoothness)")
         _currentBrightness = settings.brightness
+        _showLivePreview = settings.showLivePreview
         
         var pSettings = ProcessingSettings.from(
             mode: settings.activeMode,
@@ -312,26 +327,24 @@ public final class AmbientPipeline: ObservableObject {
     // MARK: - Private
 
     private var _currentBrightness: Float = 0.8
+    private var _showLivePreview: Bool = true
     private var _currentProcessingSettings = ProcessingSettings()
     private var _currentLayoutBuffer: SendableMTLBuffer?
     private var _currentLedCount: Int = 0
-    private var _lastCaptureFrame: CaptureFrame?
 
     nonisolated private func processFrame(
-        frame:              CaptureFrame,
-        ledCount:           Int,
-        layoutBuffer:       MTLBuffer?,
-        processingSettings: ProcessingSettings,
-        brightness:         Float,
-        controller:         WLEDUDPController,
-        metal:              MetalProcessor?,
-        fluid:              FluidEngine,
-        diagnostics:        DiagnosticsService
+        frame:                 CaptureFrame,
+        frameIndex:            Int,
+        shouldGeneratePreview: Bool,
+        ledCount:              Int,
+        layoutBuffer:          MTLBuffer?,
+        processingSettings:    ProcessingSettings,
+        brightness:            Float,
+        controller:            WLEDUDPController,
+        metal:                 MetalProcessor?,
+        fluid:                 FluidEngine,
+        diagnostics:           DiagnosticsService
     ) async {
-        await MainActor.run {
-            self._lastCaptureFrame = frame
-        }
-        
         let frameStart = ContinuousClock.now
 
         // --- GPU: Zone Sampling ---
@@ -358,13 +371,18 @@ public final class AmbientPipeline: ObservableObject {
         let gpuMilliseconds = Double(gpuElapsed.components.attoseconds) / 1e15
             + Double(gpuElapsed.components.seconds) * 1000
 
-        // --- CPU: Fluid Engine Smoothing ---
+        // --- CPU: Fluid Engine Smoothing (before brightness for instant slider response) ---
         let rawFrame = LEDFrame(
-            colors:    rawColors.map { $0.scaled(by: brightness) },
+            colors:    rawColors,
             timestamp: frame.timestamp,
             source:    .capture
         )
-        let smoothedFrame = fluid.smooth(frame: rawFrame)
+        let smoothedBase = fluid.smooth(frame: rawFrame)
+        let smoothedFrame = LEDFrame(
+            colors:    smoothedBase.colors.map { $0.scaled(by: brightness) },
+            timestamp: frame.timestamp,
+            source:    .capture
+        )
 
         // --- Network: Send to controller ---
         do {
@@ -373,10 +391,9 @@ public final class AmbientPipeline: ObservableObject {
             HaloLogger.network.warning("Failed to send frame: \(error)")
         }
         
-        // --- UI: Update Preview Image (throtled to ~10fps) ---
+        // --- UI: Update Preview Image only when Layout tab & preview are active (~10fps) ---
         var newPreview: CGImage? = nil
-        let currentCount = await MainActor.run { self._frameCount }
-        if currentCount % 6 == 0 {
+        if shouldGeneratePreview && frameIndex % 6 == 0 {
             VTCreateCGImageFromCVPixelBuffer(frame.pixelBuffer, options: nil, imageOut: &newPreview)
         }
 
@@ -384,29 +401,32 @@ public final class AmbientPipeline: ObservableObject {
         let totalMs = Double(totalElapsed.components.attoseconds) / 1e15
             + Double(totalElapsed.components.seconds) * 1000
 
-        // --- Diagnostics update (on main actor) ---
+        let shouldUpdateUI = (frameIndex % 4 == 0) || (newPreview != nil)
+        let capturedPreview = newPreview
+
+        // --- Single MainActor update per frame ---
         await MainActor.run {
-            self.currentFPS = frame.fps
-            self.gpuMs      = gpuMilliseconds
-            self.latencyMs  = totalMs
-            self.diagnostics.record(fps: frame.fps, captureLatencyMs: totalMs, gpuMs: gpuMilliseconds, networkMs: 0)
-            
-            if let newPreview {
-                self.previewImage = newPreview
-            }
-            
             self.lastSentFrame = smoothedFrame
             self.lastFrameTime = .now
-            
-            self._frameCount += 1
-            if self._frameCount % 60 == 0 {
+
+            if shouldUpdateUI {
+                self.currentFPS = frame.fps
+                self.gpuMs      = gpuMilliseconds
+                self.latencyMs  = totalMs
+                diagnostics.record(fps: frame.fps, captureLatencyMs: totalMs, gpuMs: gpuMilliseconds, networkMs: 0)
+            }
+
+            if let capturedPreview {
+                self.previewImage = capturedPreview
+            }
+
+            if frameIndex % 60 == 0 {
                 let firstColor = rawFrame.colors.first ?? .black
-                HaloLogger.app.debug("Pipeline live stats — Brightness: \(brightness), Smoothness: \(self.fluid.currentSmoothingFactor), LED[0]: (\(firstColor.red), \(firstColor.green), \(firstColor.blue))")
+                HaloLogger.app.debug("Pipeline live stats — Brightness: \(brightness), Smoothness: \(fluid.currentSmoothingFactor), LED[0]: (\(firstColor.red), \(firstColor.green), \(firstColor.blue))")
             }
         }
     }
     
-    private var _frameCount: Int = 0
     private var lastSentFrame: LEDFrame?
     private var lastFrameTime: ContinuousClock.Instant = .now
 }

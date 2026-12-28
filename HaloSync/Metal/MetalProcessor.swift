@@ -46,6 +46,8 @@ public final class MetalProcessor: @unchecked Sendable {
     private let commandQueue:  MTLCommandQueue
     private let pipeline:      MTLComputePipelineState
     private let textureCache:  CVMetalTextureCache
+    private var outputBuffer:  MTLBuffer?
+    private var outputBufferCapacity: Int = 0
 
     // MARK: - Init
 
@@ -110,9 +112,16 @@ public final class MetalProcessor: @unchecked Sendable {
             throw MetalProcessorError.textureCreationFailed
         }
 
-        // 2. Allocate output buffer.
+        // 2. Reuse cached output buffer (only reallocate if LED count grows).
         let bufferSize = ledCount * MemoryLayout<Float>.size * 4 // float4 per LED
-        guard let outputBuffer = device.makeBuffer(length: bufferSize, options: .storageModeShared) else {
+        if outputBuffer == nil || outputBufferCapacity < ledCount {
+            guard let newBuffer = device.makeBuffer(length: bufferSize, options: .storageModeShared) else {
+                throw MetalProcessorError.textureCreationFailed
+            }
+            outputBuffer = newBuffer
+            outputBufferCapacity = ledCount
+        }
+        guard let outputBuffer else {
             throw MetalProcessorError.textureCreationFailed
         }
 

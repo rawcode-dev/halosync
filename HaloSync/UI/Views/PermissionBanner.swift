@@ -15,7 +15,7 @@ struct PermissionBanner: View {
                         .fill(Color.haloPrimary.opacity(0.15))
                         .frame(width: 48, height: 48)
                     
-                    Image(systemName: "lock.display.fill")
+                    Image(systemName: "lock.shield.fill")
                         .font(.system(size: 20))
                         .foregroundStyle(Color.haloPrimary)
                 }

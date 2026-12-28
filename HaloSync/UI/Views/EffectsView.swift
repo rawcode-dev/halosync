@@ -11,6 +11,10 @@ struct EffectsView: View {
     @EnvironmentObject private var pipeline: AmbientPipeline
 
     @State private var time: Double = 0
+    @State private var showAllWLEDEffects = false
+    @State private var wledSearchQuery = ""
+    @State private var selectedPaletteID: Int = 0
+    @State private var selectedDynamicEffectID: Int? = nil
     private let timer = Timer.publish(every: 1.0/60.0, on: .main, in: .common).autoconnect()
     
     private var solidColorBinding: Binding<Color> {
@@ -87,11 +91,121 @@ struct EffectsView: View {
                         }
                     }
                 }
+
+                wledCatalogSection
             }
             .padding(Spacing.xl)
         }
         .navigationTitle("Effects")
         .onReceive(timer) { _ in time += 1.0/60.0 }
+        .task {
+            if env.wledEffects.isEmpty || env.wledPalettes.isEmpty {
+                await env.fetchWLEDCatalog()
+            }
+        }
+    }
+
+    private var filteredWLEDEffects: [(id: Int, name: String)] {
+        let indexed = env.wledEffects.enumerated().map { (id: $0.offset, name: $0.element) }
+        let query = wledSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return indexed }
+        return indexed.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var wledCatalogSection: some View {
+        DisclosureGroup(isExpanded: $showAllWLEDEffects) {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                if env.wledEffects.isEmpty {
+                    HStack {
+                        Text("Connect to your WLED controller to load all effects and palettes.")
+                            .font(Typography.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Refresh") {
+                            Task { await env.fetchWLEDCatalog() }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                } else {
+                    HStack(spacing: Spacing.md) {
+                        TextField("Search \(env.wledEffects.count) effects...", text: $wledSearchQuery)
+                            .textFieldStyle(.roundedBorder)
+
+                        if !env.wledPalettes.isEmpty {
+                            Picker("Palette", selection: $selectedPaletteID) {
+                                ForEach(Array(env.wledPalettes.enumerated()), id: \.offset) { idx, name in
+                                    Text(name).tag(idx)
+                                }
+                            }
+                            .frame(maxWidth: 220)
+                        }
+                    }
+
+                    ScrollView {
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.sm), count: 3),
+                            spacing: Spacing.sm
+                        ) {
+                            ForEach(filteredWLEDEffects, id: \.id) { item in
+                                Button {
+                                    selectedDynamicEffectID = item.id
+                                    settings.value.activeMode = .effects
+                                    Task {
+                                        await env.stopPipeline()
+                                        await env.applyWLEDEffect(
+                                            fxID: item.id,
+                                            paletteID: env.wledPalettes.isEmpty ? nil : selectedPaletteID
+                                        )
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text(item.name)
+                                            .font(Typography.captionMed)
+                                            .lineLimit(1)
+                                            .foregroundStyle(selectedDynamicEffectID == item.id ? .primary : .secondary)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, Spacing.sm)
+                                    .padding(.vertical, Spacing.xs + 2)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: Radius.sm)
+                                            .fill(selectedDynamicEffectID == item.id ? Color.haloPrimary.opacity(0.2) : Color.haloCard)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: Radius.sm)
+                                                    .strokeBorder(selectedDynamicEffectID == item.id ? Color.haloPrimary.opacity(0.6) : Color.haloBorder, lineWidth: 1)
+                                            )
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 240)
+                }
+            }
+            .padding(.top, Spacing.sm)
+        } label: {
+            HStack {
+                Image(systemName: "waveform")
+                    .foregroundStyle(.haloPrimary)
+                Text("All WLED Effects & Palettes")
+                    .font(Typography.headline)
+                if !env.wledEffects.isEmpty {
+                    Text("(\(env.wledEffects.count))")
+                        .font(Typography.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(Spacing.md)
+        .background(
+            RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+                .fill(Color.haloCard)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+                        .strokeBorder(Color.haloBorder, lineWidth: 1)
+                )
+        )
     }
     
     private var activeEffectControls: some View {

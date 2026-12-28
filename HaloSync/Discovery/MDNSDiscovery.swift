@@ -18,6 +18,8 @@ public final class MDNSDiscovery: DiscoveryServiceProtocol, @unchecked Sendable 
 
     private let browser: NWBrowser
     private var continuation: AsyncStream<DiscoveryEvent>.Continuation?
+    private var discoveredIDs: [String: UUID] = [:]
+    private let lock = NSLock()
 
     // MARK: - Init
 
@@ -42,9 +44,9 @@ public final class MDNSDiscovery: DiscoveryServiceProtocol, @unchecked Sendable 
                 case .removed(let result):
                     if case .service(let name, _, _, _) = result.endpoint {
                         HaloLogger.discovery.info("mDNS: lost \(name)")
-                        // Emit lost event using the name as a fallback identifier.
-                        // (Full UUID requires a prior connection — we use name hash.)
-                        self.continuation?.yield(.lost(deviceID: UUID(uuidString: name) ?? UUID()))
+                        if let deviceID = self.lock.withLock({ self.discoveredIDs.removeValue(forKey: name) }) {
+                            self.continuation?.yield(.lost(deviceID: deviceID))
+                        }
                     }
                 default: break
                 }
@@ -81,32 +83,26 @@ public final class MDNSDiscovery: DiscoveryServiceProtocol, @unchecked Sendable 
 
         HaloLogger.discovery.info("mDNS: found \(serviceName), probing WLED API...")
 
-        // Resolve the service to an IP by connecting via NWConnection.
-        // WLED runs its JSON API on port 80.
-        let connection = NWConnection(to: result.endpoint, using: .tcp)
-        let host: String
-
         // Use the service name as the hostname (Bonjour handles resolution).
-        // WLED services are named like "WLED-AB12CD" and resolve via .local
-        host = "\(serviceName).local"
+        // WLED runs its JSON API on port 80 and resolves via .local.
+        let host = "\(serviceName).local"
 
         guard let request = WLEDJSONProtocol.infoRequest(host: host) else { return }
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                connection.cancel()
                 return
             }
 
             if let info = WLEDJSONProtocol.parseInfoResponse(data, address: host) {
                 let found = info.with(connectionStatus: .disconnected)
+                lock.withLock { discoveredIDs[serviceName] = found.id }
                 continuation?.yield(.found(found))
                 HaloLogger.discovery.info("mDNS: discovered \(info.name) at \(host) with \(info.ledCount) LEDs")
             }
         } catch {
             HaloLogger.discovery.warning("mDNS probe failed for \(serviceName): \(error)")
         }
-        connection.cancel()
     }
 }
