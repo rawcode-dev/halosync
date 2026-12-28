@@ -41,11 +41,12 @@ public final class DisplayDiscovery: Sendable {
         // Note: CGDisplayRegisterReconfigurationCallback requires a C function or
         // a static context. We use NotificationCenter + a polling heartbeat as a
         // clean Swift-native alternative.
-        Task.detached(priority: .utility) { [weak self] in
+        let pollTask = Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }
             var lastDisplayIDs = Set(self.currentDisplays().map { $0.displayID })
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { break }
                 let current = self.currentDisplays()
                 let currentIDs = Set(current.map { $0.displayID })
                 if currentIDs != lastDisplayIDs {
@@ -54,6 +55,10 @@ public final class DisplayDiscovery: Sendable {
                 }
             }
             continuation.finish()
+        }
+
+        continuation.onTermination = { _ in
+            pollTask.cancel()
         }
 
         return stream

@@ -69,4 +69,4 @@ public struct CaptureFrame: @unchecked Sendable {
     }
 }
 
-extension CVPixelBuffer: @unchecked Sendable {}
+extension CVPixelBuffer: @unchecked @retroactive Sendable {}

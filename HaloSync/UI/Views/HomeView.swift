@@ -211,25 +211,28 @@ struct HomeView: View {
 
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.sm), count: 4), spacing: Spacing.sm) {
                         ForEach(AmbientMode.allCases) { mode in
+                            let isDisabled = !env.hasScreenRecordingPermission && mode != .effects
                             ModeTile(
                                 mode: mode,
                                 isSelected: settings.value.activeMode == mode
                             ) {
+                                var next = settings.value
+                                next.activeMode = mode
+                                if mode != .custom {
+                                    let defaults = mode.defaultParameters
+                                    next.brightness = defaults.brightness
+                                    next.smoothness = defaults.smoothness
+                                    next.ambientStrength = defaults.ambientStrength
+                                }
                                 withAnimation(Anim.snap) {
-                                    settings.value.activeMode = mode
-                                    if mode != .custom {
-                                        let defaults = mode.defaultParameters
-                                        settings.value.brightness = defaults.brightness
-                                        settings.value.smoothness = defaults.smoothness
-                                        settings.value.ambientStrength = defaults.ambientStrength
-                                    }
+                                    settings.value = next
                                 }
                                 if !pipeline.isRunning {
                                     Task { await env.startPipeline() }
                                 }
                             }
-                            .disabled(!env.hasScreenRecordingPermission)
-                            .opacity(!env.hasScreenRecordingPermission ? 0.5 : 1.0)
+                            .disabled(isDisabled)
+                            .opacity(isDisabled ? 0.5 : 1.0)
                         }
                     }
                 }

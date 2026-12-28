@@ -70,9 +70,14 @@ public final class SCKCaptureEngine: NSObject, CaptureEngineProtocol {
     // MARK: - Public API
 
     public func start(display: DisplayInfo) async throws -> AsyncStream<CaptureFrame> {
+        try await start(display: display, targetFPS: 60)
+    }
+
+    public func start(display: DisplayInfo, targetFPS: Int) async throws -> AsyncStream<CaptureFrame> {
         guard !isRunning else { throw CaptureError.alreadyRunning }
 
         self.display = display
+        let clampedFPS = max(1, min(targetFPS, 120))
 
         // 1. Get the SCDisplay matching the displayID.
         let availableContent = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
@@ -80,11 +85,11 @@ public final class SCKCaptureEngine: NSObject, CaptureEngineProtocol {
             throw CaptureError.displayNotFound(uuid: display.uuid)
         }
 
-        // 2. Build stream config — request 60fps, full resolution.
+        // 2. Build stream config — honor mode target FPS, full resolution.
         let config = SCStreamConfiguration()
         config.width  = Int(display.resolution.width)
         config.height = Int(display.resolution.height)
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
+        config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(clampedFPS))
         config.pixelFormat           = kCVPixelFormatType_32BGRA
         config.showsCursor           = false
         config.capturesAudio         = false
@@ -98,15 +103,15 @@ public final class SCKCaptureEngine: NSObject, CaptureEngineProtocol {
         )
         state.setContinuation(continuation)
 
-        // 5. Create and start the SCStream.
-        let scStream = SCStream(filter: filter, configuration: config, delegate: nil)
+        // 5. Create and start the SCStream with delegate for graceful error handling.
+        let scStream = SCStream(filter: filter, configuration: config, delegate: self)
         try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .global(qos: .userInteractive))
         try await scStream.startCapture()
 
         self.stream    = scStream
         self.isRunning = true
 
-        HaloLogger.capture.info("Capture started on display: \(display.name)")
+        HaloLogger.capture.info("Capture started on display: \(display.name) @ \(clampedFPS)fps")
 
         return stream
     }
@@ -119,6 +124,7 @@ public final class SCKCaptureEngine: NSObject, CaptureEngineProtocol {
             HaloLogger.capture.warning("Error stopping capture: \(error)")
         }
         stream = nil
+        state.continuation?.finish()
         state.setContinuation(nil)
         isRunning = false
         HaloLogger.capture.info("Capture stopped.")
@@ -132,5 +138,20 @@ extension SCKCaptureEngine: SCStreamOutput {
         guard type == .screen else { return }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         state.handleFrame(pixelBuffer)
+    }
+}
+
+// MARK: - SCStreamDelegate
+
+extension SCKCaptureEngine: SCStreamDelegate {
+    nonisolated public func stream(_ stream: SCStream, didStopWithError error: Error) {
+        HaloLogger.capture.error("Capture stream stopped with error: \(error.localizedDescription)")
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.stream = nil
+            self.isRunning = false
+            self.state.continuation?.finish()
+            self.state.setContinuation(nil)
+        }
     }
 }

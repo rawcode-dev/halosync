@@ -77,13 +77,20 @@ public final class AmbientPipeline: ObservableObject {
 
         HaloLogger.app.info("AmbientPipeline: starting for \(display.name) → \(device.name)")
 
-        // 1. Connect UDP controller.
+        // 1. Connect UDP controller using the active protocol's port (or valid custom override).
+        let targetPort: UInt16
+        if settings.udpPort == 0 || (settings.udpPort == ControllerProtocol.ddp.defaultPort && settings.activeProtocol != .ddp) {
+            targetPort = settings.activeProtocol.defaultPort
+        } else {
+            targetPort = settings.udpPort
+        }
+
         let udpController = WLEDUDPController(
             deviceInfo: device,
             protocol:   settings.activeProtocol
         )
         do {
-            try await udpController.connect(to: device.address, port: device.port)
+            try await udpController.connect(to: device.address, port: targetPort)
         } catch {
             HaloLogger.network.error("Pipeline failed to connect controller: \(error)")
             return
@@ -94,7 +101,8 @@ public final class AmbientPipeline: ObservableObject {
         var frameStream: AsyncStream<CaptureFrame>? = nil
         if settings.activeMode != .effects {
             do {
-                frameStream = try await capture.start(display: display)
+                let targetFPS = settings.activeMode.defaultParameters.targetFPS
+                frameStream = try await capture.start(display: display, targetFPS: targetFPS)
             } catch {
                 HaloLogger.capture.error("Pipeline failed to start capture: \(error)")
                 await udpController.disconnect()
@@ -279,6 +287,8 @@ public final class AmbientPipeline: ObservableObject {
         pSettings.gamma = settings.gamma
         pSettings.colorOrder = settings.colorOrder
         pSettings.layout = settings.layout
+        pSettings.whiteBalance = SIMD3<Float>(settings.whiteBalanceR, settings.whiteBalanceG, settings.whiteBalanceB)
+        pSettings.wallCompensation *= pSettings.whiteBalance
         
         let wasTestActive = _currentProcessingSettings.isLayoutTestActive
         pSettings.isLayoutTestActive = settings.isLayoutTestActive

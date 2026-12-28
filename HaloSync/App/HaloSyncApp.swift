@@ -27,6 +27,9 @@ struct HaloSyncApp: App {
                 .frame(minWidth: 860, minHeight: 580)
                 .task {
                     await env.startup()
+                    if env.settings.value.startMinimized {
+                        NSApp.windows.first(where: { $0.title == "HaloSync" || $0.isVisible })?.orderOut(nil)
+                    }
                 }
         }
         .windowStyle(.hiddenTitleBar)

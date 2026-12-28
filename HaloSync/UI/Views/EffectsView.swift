@@ -15,7 +15,25 @@ struct EffectsView: View {
     @State private var wledSearchQuery = ""
     @State private var selectedPaletteID: Int = 0
     @State private var selectedDynamicEffectID: Int? = nil
-    private let timer = Timer.publish(every: 1.0/60.0, on: .main, in: .common).autoconnect()
+    @State private var effectUpdateTask: Task<Void, Never>? = nil
+    @State private var isViewVisible = false
+    private let timer = Timer.publish(every: 1.0/30.0, on: .main, in: .common).autoconnect()
+
+    private func scheduleEffectUpdate() {
+        effectUpdateTask?.cancel()
+        effectUpdateTask = Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            if let fxID = selectedDynamicEffectID {
+                await env.applyWLEDEffect(
+                    fxID: fxID,
+                    paletteID: env.wledPalettes.isEmpty ? nil : selectedPaletteID
+                )
+            } else {
+                await env.applyHardwareEffect()
+            }
+        }
+    }
     
     private var solidColorBinding: Binding<Color> {
         Binding(
@@ -31,7 +49,7 @@ struct EffectsView: View {
                         Float(nsColor.blueComponent)
                     )
                     if settings.value.activeMode == .effects && settings.value.activeEffectID == "com.halosync.effect.static" {
-                        Task { await env.applyHardwareEffect() }
+                        scheduleEffectUpdate()
                     }
                 }
             }
@@ -78,15 +96,22 @@ struct EffectsView: View {
                         EffectCard(
                             effect: effect,
                             time: time,
-                            isSelected: settings.value.activeMode == .effects && settings.value.activeEffectID == effect.id
+                            isSelected: settings.value.activeMode == .effects
+                                && selectedDynamicEffectID == nil
+                                && settings.value.activeEffectID == effect.id
                         ) {
+                            let needsManualApply = settings.value.activeMode == .effects
+                                && settings.value.activeEffectID == effect.id
                             withAnimation(Anim.snap) {
+                                selectedDynamicEffectID = nil
                                 settings.value.activeMode = .effects
                                 settings.value.activeEffectID = effect.id
                             }
-                            Task {
-                                await env.stopPipeline()
-                                await env.applyHardwareEffect()
+                            if needsManualApply {
+                                Task {
+                                    await env.stopPipeline()
+                                    await env.applyHardwareEffect()
+                                }
                             }
                         }
                     }
@@ -97,7 +122,15 @@ struct EffectsView: View {
             .padding(Spacing.xl)
         }
         .navigationTitle("Effects")
-        .onReceive(timer) { _ in time += 1.0/60.0 }
+        .onAppear { isViewVisible = true }
+        .onDisappear {
+            isViewVisible = false
+            effectUpdateTask?.cancel()
+        }
+        .onReceive(timer) { _ in
+            guard isViewVisible else { return }
+            time += 1.0/30.0
+        }
         .task {
             if env.wledEffects.isEmpty || env.wledPalettes.isEmpty {
                 await env.fetchWLEDCatalog()
@@ -149,6 +182,7 @@ struct EffectsView: View {
                             ForEach(filteredWLEDEffects, id: \.id) { item in
                                 Button {
                                     selectedDynamicEffectID = item.id
+                                    settings.value.activeEffectID = nil
                                     settings.value.activeMode = .effects
                                     Task {
                                         await env.stopPipeline()
@@ -236,7 +270,7 @@ struct EffectsView: View {
                         get: { settings.value.brightness },
                         set: { v in
                             settings.value.brightness = v
-                            Task { await env.applyHardwareEffect() }
+                            scheduleEffectUpdate()
                         }
                     ),
                     accentColors: [.haloPrimary, .haloAccent],
@@ -252,7 +286,7 @@ struct EffectsView: View {
                         get: { settings.value.effectSpeed },
                         set: { v in
                             settings.value.effectSpeed = v
-                            Task { await env.applyHardwareEffect() }
+                            scheduleEffectUpdate()
                         }
                     ),
                     accentColors: [.haloAccent, .haloPrimary],
@@ -268,7 +302,7 @@ struct EffectsView: View {
                         get: { settings.value.effectIntensity },
                         set: { v in
                             settings.value.effectIntensity = v
-                            Task { await env.applyHardwareEffect() }
+                            scheduleEffectUpdate()
                         }
                     ),
                     accentColors: [.haloPrimary, .haloSuccess],

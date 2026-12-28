@@ -28,15 +28,15 @@ public struct LayoutTestGenerator {
             testFrame.append(contentsOf: Array(repeating: color, count: count))
         }
         
-        appendSegment(count: layout.bottomLeft,        color: colors["bottomLeft"]!)
-        appendSegment(count: layout.bottomLeftCorner,  color: colors["bottomLeftCorner"]!)
-        appendSegment(count: layout.left,              color: colors["left"]!)
-        appendSegment(count: layout.topLeftCorner,     color: colors["topLeftCorner"]!)
-        appendSegment(count: layout.top,               color: colors["top"]!)
-        appendSegment(count: layout.topRightCorner,    color: colors["topRightCorner"]!)
-        appendSegment(count: layout.right,             color: colors["right"]!)
-        appendSegment(count: layout.bottomRightCorner, color: colors["bottomRightCorner"]!)
-        appendSegment(count: layout.bottomRight,       color: colors["bottomRight"]!)
+        appendSegment(count: layout.bottomLeft,        color: colors["bottomLeft"] ?? .white)
+        appendSegment(count: layout.bottomLeftCorner,  color: colors["bottomLeftCorner"] ?? .white)
+        appendSegment(count: layout.left,              color: colors["left"] ?? .white)
+        appendSegment(count: layout.topLeftCorner,     color: colors["topLeftCorner"] ?? .white)
+        appendSegment(count: layout.top,               color: colors["top"] ?? .white)
+        appendSegment(count: layout.topRightCorner,    color: colors["topRightCorner"] ?? .white)
+        appendSegment(count: layout.right,             color: colors["right"] ?? .white)
+        appendSegment(count: layout.bottomRightCorner, color: colors["bottomRightCorner"] ?? .white)
+        appendSegment(count: layout.bottomRight,       color: colors["bottomRight"] ?? .white)
         
         // Safety bounds
         if testFrame.count > totalLeds {

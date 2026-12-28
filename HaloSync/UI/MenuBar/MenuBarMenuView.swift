@@ -98,6 +98,10 @@ struct MenuBarMenuView: View {
 
                 HStack(spacing: 8) {
                     Button {
+                        if let window = NSApp.windows.first(where: { $0.title == "HaloSync" })
+                            ?? NSApp.windows.first(where: { $0.canBecomeMain }) {
+                            window.makeKeyAndOrderFront(nil)
+                        }
                         NSApp.activate(ignoringOtherApps: true)
                     } label: {
                         Text("Open App")

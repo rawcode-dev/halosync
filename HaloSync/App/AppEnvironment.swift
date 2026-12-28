@@ -48,6 +48,16 @@ public final class AppEnvironment: ObservableObject {
         self.diagnostics       = diag
         self.pipeline          = AmbientPipeline(fluid: fluid, diagnostics: diag, effects: self.effectsEngine)
 
+        self.controllerMonitor.autoReconnect = loadedSettings.autoReconnect
+        self.controllerMonitor.onDeviceDiscovered = { [weak self] device in
+            guard let self else { return }
+            self.diagnostics.updateDevice(info: device)
+            if self.settings.value.lastKnownControllerAddress != device.address {
+                self.settings.value.lastKnownControllerAddress = device.address
+                HaloLogger.discovery.info("Persisted controller address: \(device.address)")
+            }
+        }
+
         var lastSettings = loadedSettings
         self.settings.onSettingsChanged = { [weak self] newSettings in
             guard let self else { return }
@@ -55,6 +65,7 @@ public final class AppEnvironment: ObservableObject {
             let modeChanged = newSettings.activeMode != lastSettings.activeMode
             let effectChanged = newSettings.activeEffectID != lastSettings.activeEffectID
             
+            self.controllerMonitor.autoReconnect = newSettings.autoReconnect
             HaloLogger.app.info("AppEnvironment: Settings changed, updating pipeline. Brightness: \(newSettings.brightness)")
             self.pipeline.updateSettings(newSettings)
             
