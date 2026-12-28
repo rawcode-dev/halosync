@@ -1,12 +1,12 @@
 // HaloSync — Controller/Protocols/DDPProtocol.swift
 // Distributed Display Protocol (DDP) encoder.
-// DDP is the default protocol for Pixylights SyncOne.
+// DDP is the default protocol for WLED streaming.
 // Spec: https://www.3waylabs.com/ddp/
 
 import Foundation
 
 /// DDP packet encoder.
-/// DDP is efficient, low-overhead, and widely supported by WLED / Pixylights.
+/// DDP is efficient, low-overhead, and widely supported by WLED.
 public struct DDPProtocol: LEDOutputProtocol, Sendable {
 
     // MARK: - Constants

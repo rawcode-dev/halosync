@@ -22,7 +22,7 @@
 
 ## ⚡️ Quick Install (For Normal Users)
 
-Transform your Mac into an immersive ambient lighting experience! HaloSync connects directly to WLED / Pixylights controllers over your local network to synchronize your LED strips with your display in real-time.
+Transform your Mac into an immersive ambient lighting experience! HaloSync connects directly to WLED controllers over your local network to synchronize your LED strips with your display in real-time.
 
 1. **[⬇️ Download the latest HaloSync.dmg](https://github.com/rawcode-dev/halosync/releases/latest)** from the Releases page.
 2. Open the `.dmg` file and drag **HaloSync** into your **Applications** folder.

@@ -7,7 +7,8 @@ import Foundation
 public struct CustomLayout: Codable, Equatable, Sendable {
     
     // Bottom edge (split for bottom-center starts)
-    public var bottomLeft: Int = 17
+    // Default total: 111 LEDs (16+1+20+1+35+1+20+1+16)
+    public var bottomLeft: Int = 16
     public var bottomLeftCorner: Int = 1
     
     // Left edge

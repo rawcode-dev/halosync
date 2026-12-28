@@ -79,7 +79,7 @@ struct CalibrationView: View {
                 VStack(alignment: .leading) {
                     Text("No Controller Connected")
                         .font(Typography.bodyMedium)
-                    Text("Connect your Pixylights controller to run calibration tests")
+                    Text("Connect your WLED controller to run calibration tests")
                         .font(Typography.caption)
                         .foregroundStyle(.secondary)
                 }

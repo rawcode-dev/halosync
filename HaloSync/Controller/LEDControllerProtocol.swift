@@ -1,5 +1,5 @@
 // HaloSync — Controller/LEDControllerProtocol.swift
-// The core abstraction for any LED controller (WLED, Pixylights, Govee, etc.)
+// The core abstraction for any LED controller (WLED, Govee, etc.)
 // Adding a new controller type = implement this protocol. Zero other changes needed.
 
 import Foundation
