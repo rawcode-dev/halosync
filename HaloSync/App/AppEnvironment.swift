@@ -51,6 +51,7 @@ public final class AppEnvironment: ObservableObject {
         self.controllerMonitor.autoReconnect = loadedSettings.autoReconnect
         self.controllerMonitor.onDeviceDiscovered = { [weak self] device in
             guard let self else { return }
+            self.diagnostics.updateDevice(info: device)
             if self.settings.value.lastKnownControllerAddress != device.address {
                 self.settings.value.lastKnownControllerAddress = device.address
                 HaloLogger.discovery.info("Persisted controller address: \(device.address)")

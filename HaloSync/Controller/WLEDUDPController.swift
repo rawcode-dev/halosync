@@ -88,10 +88,10 @@ public final class WLEDUDPController: LEDControllerProtocol, @unchecked Sendable
             throw LEDControllerError.notConnected
         }
 
-        let (info, seq) = lock.withLock { () -> (DeviceInfo, UInt8) in
+        let seq = lock.withLock { () -> UInt8 in
             let s = nextSequence
             nextSequence = nextSequence == 15 ? 1 : nextSequence + 1
-            return (_deviceInfo, s)
+            return s
         }
         let data = encoder.encode(frame: frame, brightness: 1.0, colorOrder: colorOrder, sequenceNumber: seq)
 

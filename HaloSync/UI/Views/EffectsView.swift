@@ -16,7 +16,8 @@ struct EffectsView: View {
     @State private var selectedPaletteID: Int = 0
     @State private var selectedDynamicEffectID: Int? = nil
     @State private var effectUpdateTask: Task<Void, Never>? = nil
-    private let timer = Timer.publish(every: 1.0/60.0, on: .main, in: .common).autoconnect()
+    @State private var isViewVisible = false
+    private let timer = Timer.publish(every: 1.0/30.0, on: .main, in: .common).autoconnect()
 
     private func scheduleEffectUpdate() {
         effectUpdateTask?.cancel()
@@ -48,7 +49,7 @@ struct EffectsView: View {
                         Float(nsColor.blueComponent)
                     )
                     if settings.value.activeMode == .effects && settings.value.activeEffectID == "com.halosync.effect.static" {
-                        Task { await env.applyHardwareEffect() }
+                        scheduleEffectUpdate()
                     }
                 }
             }
@@ -95,16 +96,22 @@ struct EffectsView: View {
                         EffectCard(
                             effect: effect,
                             time: time,
-                            isSelected: settings.value.activeMode == .effects && settings.value.activeEffectID == effect.id
+                            isSelected: settings.value.activeMode == .effects
+                                && selectedDynamicEffectID == nil
+                                && settings.value.activeEffectID == effect.id
                         ) {
+                            let needsManualApply = settings.value.activeMode == .effects
+                                && settings.value.activeEffectID == effect.id
                             withAnimation(Anim.snap) {
                                 selectedDynamicEffectID = nil
                                 settings.value.activeMode = .effects
                                 settings.value.activeEffectID = effect.id
                             }
-                            Task {
-                                await env.stopPipeline()
-                                await env.applyHardwareEffect()
+                            if needsManualApply {
+                                Task {
+                                    await env.stopPipeline()
+                                    await env.applyHardwareEffect()
+                                }
                             }
                         }
                     }
@@ -115,7 +122,15 @@ struct EffectsView: View {
             .padding(Spacing.xl)
         }
         .navigationTitle("Effects")
-        .onReceive(timer) { _ in time += 1.0/60.0 }
+        .onAppear { isViewVisible = true }
+        .onDisappear {
+            isViewVisible = false
+            effectUpdateTask?.cancel()
+        }
+        .onReceive(timer) { _ in
+            guard isViewVisible else { return }
+            time += 1.0/30.0
+        }
         .task {
             if env.wledEffects.isEmpty || env.wledPalettes.isEmpty {
                 await env.fetchWLEDCatalog()
@@ -167,6 +182,7 @@ struct EffectsView: View {
                             ForEach(filteredWLEDEffects, id: \.id) { item in
                                 Button {
                                     selectedDynamicEffectID = item.id
+                                    settings.value.activeEffectID = nil
                                     settings.value.activeMode = .effects
                                     Task {
                                         await env.stopPipeline()
