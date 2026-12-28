@@ -49,6 +49,9 @@ public final class MetalProcessor: @unchecked Sendable {
     private var outputBuffer:  MTLBuffer?
     private var outputBufferCapacity: Int = 0
 
+    /// Actual hardware GPU execution duration of the last processed frame (in milliseconds).
+    public private(set) var lastGPUMs: Double = 0
+
     // MARK: - Init
 
     public init() throws {
@@ -157,6 +160,10 @@ public final class MetalProcessor: @unchecked Sendable {
         cmdEncoder.endEncoding()
         cmdBuffer.commit()
         cmdBuffer.waitUntilCompleted()
+
+        if cmdBuffer.gpuEndTime > cmdBuffer.gpuStartTime {
+            lastGPUMs = (cmdBuffer.gpuEndTime - cmdBuffer.gpuStartTime) * 1000.0
+        }
 
         // 5. Read output buffer.
         let ptr = outputBuffer.contents().bindMemory(to: Float.self, capacity: ledCount * 4)

@@ -378,8 +378,9 @@ public final class AmbientPipeline: ObservableObject {
         }
 
         let gpuElapsed = gpuStart.duration(to: .now)
-        let gpuMilliseconds = Double(gpuElapsed.components.attoseconds) / 1e15
+        let wallGpuMs = Double(gpuElapsed.components.attoseconds) / 1e15
             + Double(gpuElapsed.components.seconds) * 1000
+        let gpuMilliseconds = (metal?.lastGPUMs ?? 0) > 0 ? (metal?.lastGPUMs ?? wallGpuMs) : wallGpuMs
 
         // --- CPU: Fluid Engine Smoothing (before brightness for instant slider response) ---
         let rawFrame = LEDFrame(
