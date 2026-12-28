@@ -1,5 +1,5 @@
 // HaloSync — Controller/WLEDUDPController.swift
-// Concrete LED controller implementation for WLED / Pixylights devices.
+// Concrete LED controller implementation for WLED devices.
 // Sends encoded frames over UDP using DDP, UDP Raw, or WLED JSON protocols.
 // Uses Network.framework for low-latency async UDP sending.
 
@@ -8,7 +8,7 @@ import Network
 
 // MARK: - WLEDUDPController
 
-/// UDP-based LED controller for WLED / Pixylights hardware.
+/// UDP-based LED controller for WLED hardware.
 /// Manages a persistent NWConnection and handles reconnection automatically.
 public final class WLEDUDPController: LEDControllerProtocol, @unchecked Sendable {
 
