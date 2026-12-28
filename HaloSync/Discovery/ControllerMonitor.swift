@@ -38,13 +38,16 @@ public final class ControllerMonitor: ObservableObject {
 
     private var heartbeatTask: Task<Void, Never>?
     private var discoveryTask: Task<Void, Never>?
+    private var consecutiveFailures: Int = 0
+    private let maxHeartbeatFailures: Int = 3
+    private let heartbeatInterval: Duration = .seconds(20)
 
     // MARK: - Init
 
     public init() {
         self.mdnsDiscovery = MDNSDiscovery()
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 3
+        config.timeoutIntervalForRequest = 5
         self.session = URLSession(configuration: config)
     }
 
@@ -147,9 +150,12 @@ public final class ControllerMonitor: ObservableObject {
 
     private func startHeartbeat() {
         heartbeatTask?.cancel()
+        consecutiveFailures = 0
+        let interval = heartbeatInterval
         heartbeatTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled else { break }
                 await self?.checkHeartbeat()
             }
         }
@@ -162,6 +168,7 @@ public final class ControllerMonitor: ObservableObject {
         do {
             let (data, response) = try await session.data(for: request)
             if let http = response as? HTTPURLResponse, http.statusCode == 200 {
+                consecutiveFailures = 0
                 // Refresh live WLED telemetry (FPS, RSSI, maxpwr, LED count) while preserving identity.
                 if let parsed = WLEDJSONProtocol.parseInfoResponse(data, address: device.address) {
                     discoveredDevice = device.with(
@@ -175,12 +182,19 @@ public final class ControllerMonitor: ObservableObject {
                 }
             }
         } catch {
+            consecutiveFailures += 1
+            if consecutiveFailures < maxHeartbeatFailures {
+                HaloLogger.discovery.debug("Heartbeat transient miss (\(consecutiveFailures)/\(maxHeartbeatFailures)): \(error)")
+                return
+            }
+
+            consecutiveFailures = 0
             discoveredDevice = device.with(connectionStatus: .disconnected)
             if autoReconnect {
-                HaloLogger.discovery.warning("Heartbeat failed: \(error). Reconnecting...")
+                HaloLogger.discovery.warning("Heartbeat failed \(maxHeartbeatFailures)x: \(error). Reconnecting...")
                 startDiscovery(storedAddress: device.address)
             } else {
-                HaloLogger.discovery.warning("Heartbeat failed: \(error). Auto-reconnect disabled.")
+                HaloLogger.discovery.warning("Heartbeat failed \(maxHeartbeatFailures)x: \(error). Auto-reconnect disabled.")
             }
         }
     }
