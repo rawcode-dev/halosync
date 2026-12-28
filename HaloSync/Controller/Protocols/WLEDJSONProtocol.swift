@@ -110,6 +110,56 @@ public struct WLEDJSONProtocol: LEDOutputProtocol, Sendable {
         return req
     }
 
+    /// Builds a GET request to fetch the full WLED hardware/system configuration (/json/cfg).
+    public static func cfgRequest(host: String) -> URLRequest? {
+        guard let url = URL(string: "http://\(host)/json/cfg") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 5)
+        req.httpMethod = "GET"
+        return req
+    }
+
+    /// Safely builds a POST /json/cfg request updating ONLY LED count fields while preserving all other config.
+    /// Per WLED 16.1.0 rules, always pass the full JSON payload from GET /json/cfg.
+    public static func updateLEDCountRequest(host: String, currentConfigData: Data, ledCount: Int) -> URLRequest? {
+        guard ledCount > 0,
+              var cfg = (try? JSONSerialization.jsonObject(with: currentConfigData)) as? [String: Any],
+              var hw = cfg["hw"] as? [String: Any],
+              var led = hw["led"] as? [String: Any],
+              var ins = led["ins"] as? [[String: Any]],
+              !ins.isEmpty,
+              let url = URL(string: "http://\(host)/json/cfg")
+        else { return nil }
+
+        ins[0]["len"] = ledCount
+        led["ins"] = ins
+        led["total"] = ledCount
+        hw["led"] = led
+        cfg["hw"] = hw
+
+        if var ol = cfg["ol"] as? [String: Any] {
+            ol["max"] = max(0, ledCount - 1)
+            cfg["ol"] = ol
+        }
+
+        guard let body = try? JSONSerialization.data(withJSONObject: cfg) else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 5)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        return req
+    }
+
+    /// Builds a POST /json/state request to resize segment 0 to cover all configured LEDs.
+    public static func segmentRangeRequest(host: String, ledCount: Int) -> URLRequest? {
+        guard ledCount > 0, let url = URL(string: "http://\(host)/json/state") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 5)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let payload: [String: Any] = ["seg": [["id": 0, "start": 0, "stop": ledCount]]]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        return req
+    }
+
     /// Builds a GET request to fetch all effect names supported by WLED (/json/eff).
     public static func effectsListRequest(host: String) -> URLRequest? {
         guard let url = URL(string: "http://\(host)/json/eff") else { return nil }

@@ -7,6 +7,11 @@ struct LayoutView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var settings: HaloSyncSettingsStore
     @EnvironmentObject private var monitor: ControllerMonitor
+
+    @State private var draftLayout: CustomLayout = .init()
+    @State private var isSaving = false
+    @State private var saveStatusMessage: String? = nil
+    @State private var saveSucceeded: Bool = true
     
     var body: some View {
         ScrollView {
@@ -16,7 +21,7 @@ struct LayoutView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("LED Mapping")
                         .font(Typography.display)
-                    Text("Configure your physical LED layout starting from Bottom Center and moving counter-clockwise. Use the test toggle to preview the colors on your physical strip.")
+                    Text("Configure your physical LED layout starting from Bottom Center and moving counter-clockwise. Click Save & Sync to WLED when finished to apply everywhere.")
                         .font(Typography.body)
                         .foregroundStyle(.secondary)
                 }
@@ -24,11 +29,11 @@ struct LayoutView: View {
                 // WLED LED Count Mismatch Warning
                 if let device = monitor.discoveredDevice,
                    device.ledCount > 0,
-                   device.ledCount != settings.value.layout.totalLEDs {
+                   device.ledCount != draftLayout.totalLEDs {
                     HStack(spacing: Spacing.sm) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.yellow)
-                        Text("Layout totals \(settings.value.layout.totalLEDs) LEDs, but WLED reports \(device.ledCount) LEDs. Adjust segment counts to match.")
+                        Text("Layout totals \(draftLayout.totalLEDs) LEDs, but WLED reports \(device.ledCount) LEDs. Click Save & Sync to WLED below to update.")
                             .font(Typography.caption)
                             .foregroundStyle(.primary)
                         Spacer()
@@ -44,7 +49,7 @@ struct LayoutView: View {
                 
                 // Graphical Preview
                 LayoutPreviewView(
-                    layout: settings.value.layout,
+                    layout: draftLayout,
                     previewImage: env.pipeline.previewImage,
                     showLivePreview: settings.value.showLivePreview,
                     cropTop: settings.value.cropTop,
@@ -147,23 +152,23 @@ struct LayoutView: View {
                 
                 // Segment Configuration
                 VStack(spacing: 0) {
-                    layoutRow(title: "Bottom Left (Center to Corner)", bind: \.layout.bottomLeft)
+                    layoutRow(title: "Bottom Left (Center to Corner)", bind: \.bottomLeft)
                     Divider().padding(.leading, 16)
-                    layoutRow(title: "Bottom Left Corner", bind: \.layout.bottomLeftCorner)
+                    layoutRow(title: "Bottom Left Corner", bind: \.bottomLeftCorner)
                     Divider().padding(.leading, 16)
-                    layoutRow(title: "Left Edge", bind: \.layout.left)
+                    layoutRow(title: "Left Edge", bind: \.left)
                     Divider().padding(.leading, 16)
-                    layoutRow(title: "Top Left Corner", bind: \.layout.topLeftCorner)
+                    layoutRow(title: "Top Left Corner", bind: \.topLeftCorner)
                     Divider().padding(.leading, 16)
-                    layoutRow(title: "Top Edge", bind: \.layout.top)
+                    layoutRow(title: "Top Edge", bind: \.top)
                     Divider().padding(.leading, 16)
-                    layoutRow(title: "Top Right Corner", bind: \.layout.topRightCorner)
+                    layoutRow(title: "Top Right Corner", bind: \.topRightCorner)
                     Divider().padding(.leading, 16)
-                    layoutRow(title: "Right Edge", bind: \.layout.right)
+                    layoutRow(title: "Right Edge", bind: \.right)
                     Divider().padding(.leading, 16)
-                    layoutRow(title: "Bottom Right Corner", bind: \.layout.bottomRightCorner)
+                    layoutRow(title: "Bottom Right Corner", bind: \.bottomRightCorner)
                     Divider().padding(.leading, 16)
-                    layoutRow(title: "Bottom Right (Corner to Center)", bind: \.layout.bottomRight)
+                    layoutRow(title: "Bottom Right (Corner to Center)", bind: \.bottomRight)
                 }
                 .background(Color(nsColor: .controlBackgroundColor))
                 .clipShape(RoundedRectangle(cornerRadius: Radius.md))
@@ -172,14 +177,44 @@ struct LayoutView: View {
                         .stroke(Color.white.opacity(0.1), lineWidth: 1)
                 )
                 
-                // Summary Footer
-                HStack {
-                    Text("Total LEDs Configured:")
-                        .font(Typography.bodyMedium)
-                    Spacer()
-                    Text("\(settings.value.layout.totalLEDs)")
-                        .font(Typography.headline)
-                        .foregroundStyle(Color.haloPrimary)
+                // Summary & Save Footer
+                VStack(spacing: Spacing.md) {
+                    HStack {
+                        Text("Total LEDs Configured:")
+                            .font(Typography.bodyMedium)
+                        Spacer()
+                        Text("\(draftLayout.totalLEDs)")
+                            .font(Typography.headline)
+                            .foregroundStyle(Color.haloPrimary)
+                    }
+
+                    HStack(spacing: Spacing.md) {
+                        if let status = saveStatusMessage {
+                            HStack(spacing: Spacing.xs) {
+                                Image(systemName: saveSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundStyle(saveSucceeded ? Color.haloSuccess : Color.haloWarning)
+                                Text(status)
+                                    .font(Typography.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        Spacer()
+
+                        Button {
+                            saveAndSync()
+                        } label: {
+                            HStack(spacing: Spacing.xs) {
+                                if isSaving {
+                                    ProgressView().scaleEffect(0.6)
+                                }
+                                Text(isSaving ? "Saving..." : (monitor.discoveredDevice != nil ? "Save & Sync to WLED" : "Save Layout"))
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.haloPrimary)
+                        .disabled(isSaving || draftLayout.totalLEDs <= 0)
+                    }
                 }
                 .padding()
                 .background(Color(nsColor: .controlBackgroundColor))
@@ -188,25 +223,53 @@ struct LayoutView: View {
             .padding(Spacing.xl)
         }
         .onAppear {
+            draftLayout = settings.value.layout
+            saveStatusMessage = nil
             env.pipeline.isLayoutTabVisible = true
         }
         .onDisappear {
             env.pipeline.isLayoutTabVisible = false
         }
     }
+
+    private func saveAndSync() {
+        isSaving = true
+        saveStatusMessage = nil
+        let layoutToSave = draftLayout
+        settings.value.layout = layoutToSave
+
+        Task {
+            if monitor.discoveredDevice != nil {
+                let synced = await env.syncLEDCountToWLED(layoutToSave.totalLEDs)
+                if synced {
+                    saveSucceeded = true
+                    saveStatusMessage = "Saved & synced \(layoutToSave.totalLEDs) LEDs to WLED"
+                } else {
+                    saveSucceeded = false
+                    saveStatusMessage = "Saved locally — WLED sync failed"
+                }
+            } else {
+                saveSucceeded = true
+                saveStatusMessage = "Saved locally (\(layoutToSave.totalLEDs) LEDs)"
+            }
+            isSaving = false
+        }
+    }
     
     @ViewBuilder
-    private func layoutRow(title: String, bind: WritableKeyPath<HaloSyncSettings, Int>) -> some View {
+    private func layoutRow(title: String, bind: WritableKeyPath<CustomLayout, Int>) -> some View {
         HStack {
             Text(title)
                 .font(Typography.body)
             
             Spacer()
             
-            // Using a custom Binding to directly access/update the AppViewModel settings
             let binding = Binding<Int>(
-                get: { self.settings.value[keyPath: bind] },
-                set: { self.settings.value[keyPath: bind] = $0 }
+                get: { self.draftLayout[keyPath: bind] },
+                set: {
+                    self.draftLayout[keyPath: bind] = max(0, $0)
+                    self.saveStatusMessage = nil
+                }
             )
             
             TextField("", value: binding, format: .number)

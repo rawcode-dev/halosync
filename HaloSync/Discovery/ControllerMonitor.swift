@@ -184,17 +184,17 @@ public final class ControllerMonitor: ObservableObject {
         } catch {
             consecutiveFailures += 1
             if consecutiveFailures < maxHeartbeatFailures {
-                HaloLogger.discovery.debug("Heartbeat transient miss (\(consecutiveFailures)/\(maxHeartbeatFailures)): \(error)")
+                HaloLogger.discovery.debug("Heartbeat transient miss (\(self.consecutiveFailures)/\(self.maxHeartbeatFailures)): \(error)")
                 return
             }
 
             consecutiveFailures = 0
             discoveredDevice = device.with(connectionStatus: .disconnected)
             if autoReconnect {
-                HaloLogger.discovery.warning("Heartbeat failed \(maxHeartbeatFailures)x: \(error). Reconnecting...")
+                HaloLogger.discovery.warning("Heartbeat failed \(self.maxHeartbeatFailures)x: \(error). Reconnecting...")
                 startDiscovery(storedAddress: device.address)
             } else {
-                HaloLogger.discovery.warning("Heartbeat failed \(maxHeartbeatFailures)x: \(error). Auto-reconnect disabled.")
+                HaloLogger.discovery.warning("Heartbeat failed \(self.maxHeartbeatFailures)x: \(error). Auto-reconnect disabled.")
             }
         }
     }
